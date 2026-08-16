@@ -2,6 +2,12 @@
 
 Sticky-note style quick notes for the Omarchy Quattro bar.
 
+## Screenshots
+
+| Notes tab | Open note | Settings tab |
+| --- | --- | --- |
+| ![Notes tab](docs/screenshots/notes-tab.png) | ![Open note](docs/screenshots/note-detail.png) | ![Settings tab](docs/screenshots/settings-tab.png) |
+
 ## Install
 
 ```sh
@@ -25,7 +31,7 @@ Click the notes button (🗒️) in the bar to open or close the panel. The butt
 - **Default note color**: the color applied to new notes.
 - **Layout**: switch between grid (two columns) and list.
 
-> Notes are kept in memory only and are lost when the Omarchy shell restarts.
+> Notes and preferences are stored on disk at `~/.local/state/omarchy/papyrus-notes.json` and survive shell restarts.
 
 ## Configure
 

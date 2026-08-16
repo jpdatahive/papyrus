@@ -1,5 +1,39 @@
-function load(model) {
-  // Estado em memória por enquanto.
+function parse(raw) {
+  var empty = { settings: null, notes: [] }
+  if (!raw || raw.trim().length === 0) return empty
+
+  var data
+  try {
+    data = JSON.parse(raw)
+  } catch (e) {
+    console.warn("papyrus: could not parse state file:", e)
+    return empty
+  }
+
+  var notes = []
+  var stored = data && data.notes
+  if (stored && stored.length !== undefined) {
+    for (var i = 0; i < stored.length; i++) {
+      var n = stored[i]
+      if (!n || typeof n.text !== "string" || n.text.trim().length === 0) continue
+      notes.push({
+        text: n.text,
+        color: typeof n.color === "string" ? n.color : "",
+        label: typeof n.label === "string" ? n.label : ""
+      })
+    }
+  }
+
+  return { settings: (data && data.settings) || null, notes: notes }
+}
+
+function serialize(model, settings) {
+  var notes = []
+  for (var i = 0; i < model.count; i++) {
+    var item = model.get(i)
+    notes.push({ text: item.text, color: item.color, label: item.label })
+  }
+  return JSON.stringify({ version: 1, settings: settings, notes: notes }, null, 2) + "\n"
 }
 
 function add(model, text, color, label) {

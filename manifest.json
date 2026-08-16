@@ -2,8 +2,9 @@
   "schemaVersion": 1,
   "id": "sisyphus.papyrus",
   "name": "Papyrus",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "jpdatahive",
+  "license": "MIT",
   "description": "A simple sticky-note style quick notes for the Omarchy bar",
   "kinds": [
     "bar-widget"

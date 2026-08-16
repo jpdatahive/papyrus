@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Io
 import qs.Commons
 import qs.Ui
 import "Model.js" as Model
@@ -43,18 +44,66 @@ Panel {
 
   ListModel { id: notesModel }
 
-  Component.onCompleted: Model.load(notesModel)
+  // Persistência em disco (padrão do shell: FileView + atomicWrites)
+  readonly property string stateDir: Quickshell.env("HOME") + "/.local/state/omarchy"
+  readonly property string statePath: stateDir + "/papyrus-notes.json"
+  property bool stateLoaded: false
+
+  FileView {
+    id: stateFile
+    path: root.statePath
+    atomicWrites: true
+    watchChanges: false
+    printErrors: false
+    onLoaded: root.hydrate(text())
+    onLoadFailed: root.hydrate("")
+  }
+
+  Process {
+    id: mkdirProc
+    command: ["mkdir", "-p", root.stateDir]
+    running: false
+  }
+
+  Component.onCompleted: {
+    mkdirProc.running = true
+    Qt.callLater(function() { stateFile.reload() })
+  }
+
+  function hydrate(raw) {
+    if (stateLoaded) return
+    const parsed = Model.parse(raw)
+    for (let i = 0; i < parsed.notes.length; i++) notesModel.append(parsed.notes[i])
+    const s = parsed.settings
+    if (s) {
+      if (typeof s.rotation === "boolean") rotationEnabled = s.rotation
+      if (typeof s.defaultColor === "string") defaultColor = s.defaultColor
+      if (s.layout === "grid" || s.layout === "list") layoutMode = s.layout
+    }
+    stateLoaded = true
+  }
+
+  function saveState() {
+    if (!stateLoaded) return
+    stateFile.setText(Model.serialize(notesModel, {
+      rotation: rotationEnabled,
+      defaultColor: defaultColor,
+      layout: layoutMode
+    }))
+  }
 
   function addNote(text, label) {
     if (text.trim().length === 0) return
     Model.add(notesModel, text.trim(), selectedNewColor, label.trim())
     inputField.text = ""
     labelField.text = ""
+    saveState()
   }
 
   function removeNote(index) {
     if (openNoteIndex === index) openNoteIndex = -1
     Model.remove(notesModel, index)
+    saveState()
   }
 
   function openNote(index) {
@@ -68,11 +117,17 @@ Panel {
   function closeNote(save) {
     if (save && openNoteIndex >= 0) {
       Model.update(notesModel, openNoteIndex, draftText, draftColor, draftLabel)
+      saveState()
     }
     openNoteIndex = -1
   }
 
-  onDefaultColorChanged: selectedNewColor = defaultColor
+  onDefaultColorChanged: {
+    selectedNewColor = defaultColor
+    saveState()
+  }
+  onRotationEnabledChanged: saveState()
+  onLayoutModeChanged: saveState()
 
   KeyboardPanel {
     id: panel
@@ -186,7 +241,7 @@ Panel {
               id: labelField
               width: parent.width
               placeholderText: "Label (optional)"
-              onAccepted: root.addNote(text, labelField.text)
+              onAccepted: root.addNote(inputField.text, labelField.text)
             }
 
             RowLayout {
