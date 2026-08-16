@@ -1,0 +1,618 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Quickshell
+import qs.Commons
+import qs.Ui
+import "Model.js" as Model
+
+Panel {
+  id: root
+  moduleName: "sisyphus.papyrus"
+  manageIpc: false
+
+  property var anchorItem: null
+  property var hostWidget: null
+  readonly property int noteCount: notesModel.count
+
+  // Preferências (sessão)
+  property string activeTab: "notes" // "notes" | "settings"
+  property bool rotationEnabled: true
+  property string defaultColor: stickyColors[0] // "" = sem cor
+  property string layoutMode: "grid" // "grid" | "list"
+
+  // Nota aberta em tela cheia dentro do painel
+  property int openNoteIndex: -1
+  property string draftText: ""
+  property string draftColor: ""
+  property string draftLabel: ""
+
+  property string selectedNewColor: defaultColor
+
+  readonly property var stickyColors: [
+    "#fff59d", "#ffccbc", "#c8e6c9", "#b3e5fc", "#e1bee7"
+  ]
+
+  function open() {
+    root.controller.show()
+  }
+
+  function close() {
+    root.controller.hide()
+  }
+
+  ListModel { id: notesModel }
+
+  Component.onCompleted: Model.load(notesModel)
+
+  function addNote(text, label) {
+    if (text.trim().length === 0) return
+    Model.add(notesModel, text.trim(), selectedNewColor, label.trim())
+    inputField.text = ""
+    labelField.text = ""
+  }
+
+  function removeNote(index) {
+    if (openNoteIndex === index) openNoteIndex = -1
+    Model.remove(notesModel, index)
+  }
+
+  function openNote(index) {
+    const item = notesModel.get(index)
+    draftText = item.text
+    draftColor = item.color
+    draftLabel = item.label
+    openNoteIndex = index
+  }
+
+  function closeNote(save) {
+    if (save && openNoteIndex >= 0) {
+      Model.update(notesModel, openNoteIndex, draftText, draftColor, draftLabel)
+    }
+    openNoteIndex = -1
+  }
+
+  onDefaultColorChanged: selectedNewColor = defaultColor
+
+  KeyboardPanel {
+    id: panel
+    anchorItem: root.anchorItem
+    owner: root.hostWidget || root
+    bar: root.bar
+    open: root.opened
+    focusTarget: keyCatcher
+    contentWidth: panel.fittedContentWidth(Style.space(340))
+    contentHeight: panel.fittedContentHeight(Math.min(content.implicitHeight, Style.space(480)))
+
+    PanelKeyCatcher {
+      id: keyCatcher
+      anchors.fill: parent
+      onCloseRequested: {
+        if (root.openNoteIndex >= 0) root.closeNote(true)
+        else root.close()
+      }
+
+      Column {
+        id: content
+        width: parent.width
+        spacing: Style.space(10)
+        visible: root.openNoteIndex === -1
+
+        // Header + tabs
+        Column {
+          width: parent.width
+          spacing: Style.space(8)
+
+          RowLayout {
+            width: parent.width
+            spacing: Style.space(6)
+
+            Text {
+              text: "Papyrus"
+              font.bold: true
+              font.pixelSize: Style.font.subtitle
+              color: root.barForeground
+            }
+
+            Item { Layout.fillWidth: true }
+          }
+
+          Row {
+            width: parent.width
+            spacing: Style.space(4)
+
+            Rectangle {
+              width: (parent.width - Style.space(4)) / 2
+              height: 32
+              radius: Style.space(4)
+              color: root.activeTab === "notes" ? "#333333" : "transparent"
+              border.width: 1
+              border.color: root.barForeground
+
+              Text {
+                anchors.centerIn: parent
+                text: "Notes"
+                color: root.activeTab === "notes" ? "#ffffff" : root.barForeground
+                font.pixelSize: Style.font.small
+              }
+
+              MouseArea {
+                anchors.fill: parent
+                onClicked: root.activeTab = "notes"
+              }
+            }
+
+            Rectangle {
+              width: (parent.width - Style.space(4)) / 2
+              height: 32
+              radius: Style.space(4)
+              color: root.activeTab === "settings" ? "#333333" : "transparent"
+              border.width: 1
+              border.color: root.barForeground
+
+              Text {
+                anchors.centerIn: parent
+                text: "Settings"
+                color: root.activeTab === "settings" ? "#ffffff" : root.barForeground
+                font.pixelSize: Style.font.small
+              }
+
+              MouseArea {
+                anchors.fill: parent
+                onClicked: root.activeTab = "settings"
+              }
+            }
+          }
+        }
+
+        // ----- Aba Notes -----
+        Column {
+          width: parent.width
+          spacing: Style.space(10)
+          visible: root.activeTab === "notes"
+
+          Column {
+            width: parent.width
+            spacing: Style.space(6)
+
+            TextField {
+              id: inputField
+              width: parent.width
+              placeholderText: "New sticky note…"
+              onAccepted: root.addNote(text, labelField.text)
+            }
+
+            TextField {
+              id: labelField
+              width: parent.width
+              placeholderText: "Label (optional)"
+              onAccepted: root.addNote(text, labelField.text)
+            }
+
+            RowLayout {
+              width: parent.width
+              spacing: Style.space(6)
+
+              Repeater {
+                model: root.stickyColors
+                delegate: Rectangle {
+                  width: 20
+                  height: 20
+                  radius: 10
+                  color: modelData
+                  border.width: root.selectedNewColor === modelData ? 2 : 0
+                  border.color: root.barForeground
+
+                  MouseArea {
+                    anchors.fill: parent
+                    onClicked: root.selectedNewColor = modelData
+                  }
+                }
+              }
+
+              Rectangle {
+                width: 20
+                height: 20
+                radius: 10
+                color: "transparent"
+                border.width: 1
+                border.color: root.barForeground
+
+                Text {
+                  anchors.centerIn: parent
+                  text: "×"
+                  font.pixelSize: 11
+                  color: root.barForeground
+                }
+
+                MouseArea {
+                  anchors.fill: parent
+                  onClicked: root.selectedNewColor = ""
+                }
+              }
+
+              Item { Layout.fillWidth: true }
+
+              Button {
+                text: "Add"
+                onClicked: root.addNote(inputField.text, labelField.text)
+              }
+            }
+          }
+
+          Flickable {
+            id: notesFlick
+            width: parent.width
+            height: Math.min(notesGrid.implicitHeight, Style.space(300))
+            contentWidth: width
+            contentHeight: notesGrid.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+
+            ScrollBar.vertical: ScrollBar {
+              policy: notesGrid.implicitHeight > notesFlick.height
+                ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+            }
+
+            GridLayout {
+              id: notesGrid
+              width: notesFlick.width
+              columns: root.layoutMode === "grid" ? 2 : 1
+              rowSpacing: Style.space(8)
+              columnSpacing: Style.space(8)
+
+              Repeater {
+                model: notesModel
+                delegate: Rectangle {
+                  id: card
+                  readonly property bool hasColor: model.color && model.color.length > 0
+                  readonly property color noteTextColor: card.hasColor ? "#333333" : root.barForeground
+
+                  Layout.preferredWidth: root.layoutMode === "grid"
+                    ? (notesGrid.width - Style.space(8)) / 2
+                    : notesGrid.width
+                  Layout.preferredHeight: 100
+                  Layout.fillWidth: root.layoutMode === "list"
+                  radius: 4
+                  color: card.hasColor ? model.color : "transparent"
+                  border.width: card.hasColor ? 0 : 1
+                  border.color: root.barForeground
+                  rotation: root.rotationEnabled
+                    ? (index % 2 === 0 ? -2 : 2) : 0
+
+                  Behavior on rotation {
+                    NumberAnimation { duration: 150 }
+                  }
+
+                  // Corpo do card — clique abre a nota
+                  MouseArea {
+                    anchors.fill: parent
+                    onClicked: root.openNote(index)
+                  }
+
+                  Column {
+                    anchors.fill: parent
+                    anchors.margins: Style.space(8)
+                    anchors.topMargin: Style.space(18)
+                    spacing: Style.space(4)
+
+                    Rectangle {
+                      visible: model.label && model.label.length > 0
+                      width: labelText.implicitWidth + Style.space(8)
+                      height: labelText.implicitHeight + Style.space(2)
+                      radius: 8
+                      color: card.noteTextColor
+
+                      Text {
+                        id: labelText
+                        anchors.centerIn: parent
+                        text: model.label
+                        color: card.hasColor ? model.color : "#ffffff"
+                        font.pixelSize: Style.font.small
+                      }
+                    }
+
+                    Text {
+                      width: parent.width
+                      text: model.text
+                      wrapMode: Text.WordWrap
+                      maximumLineCount: 3
+                      elide: Text.ElideRight
+                      color: card.noteTextColor
+                      font.pixelSize: Style.font.body
+                    }
+                  }
+
+                  // "x" de remoção — no canto, acima do MouseArea do card
+                  Rectangle {
+                    width: 16
+                    height: 16
+                    radius: 8
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    anchors.margins: Style.space(4)
+                    color: "#00000026"
+
+                    Text {
+                      anchors.centerIn: parent
+                      text: "×"
+                      font.pixelSize: 11
+                      color: card.noteTextColor
+                    }
+
+                    MouseArea {
+                      anchors.fill: parent
+                      onClicked: root.removeNote(index)
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // ----- Aba Settings -----
+        Column {
+          width: parent.width
+          spacing: Style.space(14)
+          visible: root.activeTab === "settings"
+
+          Column {
+            width: parent.width
+            spacing: Style.space(6)
+
+            Text {
+              text: "Tilt"
+              font.pixelSize: Style.font.small
+              color: root.barForeground
+            }
+
+            RowLayout {
+              spacing: Style.space(6)
+
+              CheckBox {
+                id: rotationToggle
+                checked: root.rotationEnabled
+                onCheckedChanged: root.rotationEnabled = checked
+              }
+
+              Text {
+                text: "Enable slight rotation"
+                font.pixelSize: Style.font.small
+                color: root.barForeground
+              }
+            }
+          }
+
+          Column {
+            width: parent.width
+            spacing: Style.space(6)
+
+            Text {
+              text: "Default note color"
+              font.pixelSize: Style.font.small
+              color: root.barForeground
+            }
+
+            Row {
+              spacing: Style.space(6)
+
+              Repeater {
+                model: root.stickyColors
+                delegate: Rectangle {
+                  width: 22
+                  height: 22
+                  radius: 11
+                  color: modelData
+                  border.width: root.defaultColor === modelData ? 2 : 0
+                  border.color: root.barForeground
+
+                  MouseArea {
+                    anchors.fill: parent
+                    onClicked: root.defaultColor = modelData
+                  }
+                }
+              }
+
+              Rectangle {
+                width: 22
+                height: 22
+                radius: 11
+                color: "transparent"
+                border.width: root.defaultColor === "" ? 2 : 1
+                border.color: root.barForeground
+
+                Text {
+                  anchors.centerIn: parent
+                  text: "×"
+                  font.pixelSize: 12
+                  color: root.barForeground
+                }
+
+                MouseArea {
+                  anchors.fill: parent
+                  onClicked: root.defaultColor = ""
+                }
+              }
+            }
+
+            Text {
+              width: parent.width
+              text: "\"No color\" uses default appearance of Omarchy"
+              wrapMode: Text.WordWrap
+              font.pixelSize: Style.font.small
+              color: root.barForeground
+              opacity: 0.7
+            }
+          }
+
+          Column {
+            width: parent.width
+            spacing: Style.space(6)
+
+            Text {
+              text: "Layout"
+              font.pixelSize: Style.font.small
+              color: root.barForeground
+            }
+
+            Row {
+              width: parent.width
+              spacing: Style.space(4)
+
+              Rectangle {
+                width: (parent.width - Style.space(4)) / 2
+                height: 32
+                radius: Style.space(4)
+                color: root.layoutMode === "grid" ? "#333333" : "transparent"
+                border.width: 1
+                border.color: root.barForeground
+
+                Text {
+                  anchors.centerIn: parent
+                  text: "Grid"
+                  color: root.layoutMode === "grid" ? "#ffffff" : root.barForeground
+                  font.pixelSize: Style.font.small
+                }
+
+                MouseArea {
+                  anchors.fill: parent
+                  onClicked: root.layoutMode = "grid"
+                }
+              }
+
+              Rectangle {
+                width: (parent.width - Style.space(4)) / 2
+                height: 32
+                radius: Style.space(4)
+                color: root.layoutMode === "list" ? "#333333" : "transparent"
+                border.width: 1
+                border.color: root.barForeground
+
+                Text {
+                  anchors.centerIn: parent
+                  text: "List"
+                  color: root.layoutMode === "list" ? "#ffffff" : root.barForeground
+                  font.pixelSize: Style.font.small
+                }
+
+                MouseArea {
+                  anchors.fill: parent
+                  onClicked: root.layoutMode = "list"
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // ----- Nota aberta em tela cheia -----
+      Column {
+        id: detailView
+        width: parent.width
+        spacing: Style.space(8)
+        visible: root.openNoteIndex !== -1
+
+        RowLayout {
+          width: parent.width
+          spacing: Style.space(6)
+
+          Text {
+            text: "‹ Back"
+            color: root.barForeground
+            font.pixelSize: Style.font.small
+            font.underline: true
+
+            MouseArea {
+              anchors.fill: parent
+              onClicked: root.closeNote(true)
+            }
+          }
+
+          Item { Layout.fillWidth: true }
+
+          Text {
+            text: "Delete"
+            color: root.barForeground
+            font.pixelSize: Style.font.small
+            font.underline: true
+
+            MouseArea {
+              anchors.fill: parent
+              onClicked: {
+                const idx = root.openNoteIndex
+                root.openNoteIndex = -1
+                root.removeNote(idx)
+              }
+            }
+          }
+        }
+
+        ScrollView {
+          width: parent.width
+          height: Style.space(200)
+          clip: true
+
+          TextArea {
+            id: detailTextArea
+            width: parent.width
+            text: root.draftText
+            wrapMode: TextArea.Wrap
+            font.pixelSize: Style.font.body
+            onTextChanged: root.draftText = text
+          }
+        }
+
+        TextField {
+          id: detailLabelField
+          width: parent.width
+          placeholderText: "Label (optional)"
+          text: root.draftLabel
+          onTextChanged: root.draftLabel = text
+        }
+
+        Row {
+          spacing: Style.space(6)
+
+          Repeater {
+            model: root.stickyColors
+            delegate: Rectangle {
+              width: 18
+              height: 18
+              radius: 9
+              color: modelData
+              border.width: root.draftColor === modelData ? 2 : 0
+              border.color: root.barForeground
+
+              MouseArea {
+                anchors.fill: parent
+                onClicked: root.draftColor = modelData
+              }
+            }
+          }
+
+          Rectangle {
+            width: 18
+            height: 18
+            radius: 9
+            color: "transparent"
+            border.width: 1
+            border.color: root.barForeground
+
+            Text {
+              anchors.centerIn: parent
+              text: "×"
+              font.pixelSize: 10
+              color: root.barForeground
+            }
+
+            MouseArea {
+              anchors.fill: parent
+              onClicked: root.draftColor = ""
+            }
+          }
+        }
+      }
+    }
+  }
+}

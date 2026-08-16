@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "sisyphus.papyrus",
+  "name": "Papyrus",
+  "version": "1.0.0",
+  "author": "jpdatahive",
+  "description": "A simple sticky-note style quick notes for the Omarchy bar",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Papyrus",
+    "description": "A simple sticky-note style quick notes for the Omarchy bar",
+    "category": "Productivity",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
