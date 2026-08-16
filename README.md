@@ -1,6 +1,6 @@
 # Papyrus
 
-Sticky-note style quick notes for the Omarchy Quattro bar.
+Sticky-note style quick notes for the ![Omarchy Quattro](https://omarchy.org/) bar.
 
 ## Screenshots
 
