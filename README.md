@@ -8,6 +8,10 @@ Sticky-note style quick notes for the [Omarchy Quattro](https://omarchy.org/) ba
 | --- | --- | --- |
 | ![Notes tab](docs/screenshots/notes-tab.png) | ![Open note](docs/screenshots/note-detail.png) | ![Settings tab](docs/screenshots/settings-tab.png) |
 
+## Dependencies
+
+- [Omarchy Quattro](https://omarchy.org/) (provides Quickshell and the `qs.*` shell modules)
+
 ## Install
 
 ```sh
