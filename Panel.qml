@@ -22,13 +22,21 @@ Panel {
   property string defaultColor: stickyColors[0] // "" = sem cor
   property string layoutMode: "grid" // "grid" | "list"
 
+  // Filtro por label
+  property string activeLabelFilter: "" // "" = todas
+  property var availableLabels: []
+
+  // Composição de nova nota
+  property string selectedNewColor: defaultColor
+  property bool newIsTodo: false
+
   // Nota aberta em tela cheia dentro do painel
   property int openNoteIndex: -1
   property string draftText: ""
   property string draftColor: ""
   property string draftLabel: ""
-
-  property string selectedNewColor: defaultColor
+  property bool draftIsTodo: false
+  property bool draftDone: false
 
   readonly property var stickyColors: [
     "#fff59d", "#ffccbc", "#c8e6c9", "#b3e5fc", "#e1bee7"
@@ -44,7 +52,11 @@ Panel {
 
   ListModel { id: notesModel }
 
-  // Persistência em disco (padrão do shell: FileView + atomicWrites)
+  function refreshLabels() {
+    availableLabels = Model.uniqueLabels(notesModel)
+  }
+
+  // Persistência em disco
   readonly property string stateDir: Quickshell.env("HOME") + "/.local/state/omarchy"
   readonly property string statePath: stateDir + "/papyrus-notes.json"
   property bool stateLoaded: false
@@ -52,7 +64,6 @@ Panel {
   FileView {
     id: stateFile
     path: root.statePath
-    atomicWrites: true
     watchChanges: false
     printErrors: false
     onLoaded: root.hydrate(text())
@@ -81,6 +92,7 @@ Panel {
       if (s.layout === "grid" || s.layout === "list") layoutMode = s.layout
     }
     stateLoaded = true
+    refreshLabels()
   }
 
   function saveState() {
@@ -94,15 +106,23 @@ Panel {
 
   function addNote(text, label) {
     if (text.trim().length === 0) return
-    Model.add(notesModel, text.trim(), selectedNewColor, label.trim())
+    Model.add(notesModel, text.trim(), selectedNewColor, label.trim(), newIsTodo)
     inputField.text = ""
     labelField.text = ""
+    newIsTodo = false
+    refreshLabels()
     saveState()
   }
 
   function removeNote(index) {
     if (openNoteIndex === index) openNoteIndex = -1
     Model.remove(notesModel, index)
+    refreshLabels()
+    saveState()
+  }
+
+  function toggleDone(index) {
+    Model.toggleDone(notesModel, index)
     saveState()
   }
 
@@ -111,12 +131,15 @@ Panel {
     draftText = item.text
     draftColor = item.color
     draftLabel = item.label
+    draftIsTodo = item.isTodo
+    draftDone = item.done
     openNoteIndex = index
   }
 
   function closeNote(save) {
     if (save && openNoteIndex >= 0) {
-      Model.update(notesModel, openNoteIndex, draftText, draftColor, draftLabel)
+      Model.update(notesModel, openNoteIndex, draftText, draftColor, draftLabel, draftIsTodo, draftDone)
+      refreshLabels()
       saveState()
     }
     openNoteIndex = -1
@@ -188,7 +211,7 @@ Panel {
                 anchors.centerIn: parent
                 text: "Notes"
                 color: root.activeTab === "notes" ? "#ffffff" : root.barForeground
-                font.pixelSize: Style.font.small
+                font.pixelSize: Style.font.caption
               }
 
               MouseArea {
@@ -209,7 +232,7 @@ Panel {
                 anchors.centerIn: parent
                 text: "Settings"
                 color: root.activeTab === "settings" ? "#ffffff" : root.barForeground
-                font.pixelSize: Style.font.small
+                font.pixelSize: Style.font.caption
               }
 
               MouseArea {
@@ -287,10 +310,83 @@ Panel {
               }
 
               Item { Layout.fillWidth: true }
+            }
+
+            RowLayout {
+              width: parent.width
+              spacing: Style.space(6)
+
+              CheckBox {
+                id: newTodoCheck
+                checked: root.newIsTodo
+                onCheckedChanged: root.newIsTodo = checked
+              }
+
+              Text {
+                text: "To-do"
+                font.pixelSize: Style.font.caption
+                color: root.barForeground
+              }
+
+              Item { Layout.fillWidth: true }
 
               Button {
                 text: "Add"
                 onClicked: root.addNote(inputField.text, labelField.text)
+              }
+            }
+          }
+
+          // Filtro por label
+          Row {
+            width: parent.width
+            spacing: Style.space(4)
+            visible: root.availableLabels.length > 0
+
+            Rectangle {
+              height: 22
+              width: allLabel.implicitWidth + Style.space(12)
+              radius: 11
+              color: root.activeLabelFilter === "" ? "#333333" : "transparent"
+              border.width: root.activeLabelFilter === "" ? 0 : 1
+              border.color: root.barForeground
+
+              Text {
+                id: allLabel
+                anchors.centerIn: parent
+                text: "All"
+                font.pixelSize: Style.font.caption
+                color: root.activeLabelFilter === "" ? "#ffffff" : root.barForeground
+              }
+
+              MouseArea {
+                anchors.fill: parent
+                onClicked: root.activeLabelFilter = ""
+              }
+            }
+
+            Repeater {
+              model: root.availableLabels
+              delegate: Rectangle {
+                height: 22
+                width: labelChipText.implicitWidth + Style.space(12)
+                radius: 11
+                color: root.activeLabelFilter === modelData ? "#333333" : "transparent"
+                border.width: root.activeLabelFilter === modelData ? 0 : 1
+                border.color: root.barForeground
+
+                Text {
+                  id: labelChipText
+                  anchors.centerIn: parent
+                  text: modelData
+                  font.pixelSize: Style.font.caption
+                  color: root.activeLabelFilter === modelData ? "#ffffff" : root.barForeground
+                }
+
+                MouseArea {
+                  anchors.fill: parent
+                  onClicked: root.activeLabelFilter = modelData
+                }
               }
             }
           }
@@ -322,12 +418,14 @@ Panel {
                   id: card
                   readonly property bool hasColor: model.color && model.color.length > 0
                   readonly property color noteTextColor: card.hasColor ? "#333333" : root.barForeground
+                  readonly property bool matchesFilter: root.activeLabelFilter === "" || model.label === root.activeLabelFilter
 
-                  Layout.preferredWidth: root.layoutMode === "grid"
-                    ? (notesGrid.width - Style.space(8)) / 2
-                    : notesGrid.width
-                  Layout.preferredHeight: 100
-                  Layout.fillWidth: root.layoutMode === "list"
+                  visible: card.matchesFilter
+                  Layout.preferredWidth: card.matchesFilter
+                    ? (root.layoutMode === "grid" ? (notesGrid.width - Style.space(8)) / 2 : notesGrid.width)
+                    : 0
+                  Layout.preferredHeight: card.matchesFilter ? 100 : 0
+                  Layout.fillWidth: root.layoutMode === "list" && card.matchesFilter
                   radius: 4
                   color: card.hasColor ? model.color : "transparent"
                   border.width: card.hasColor ? 0 : 1
@@ -363,7 +461,7 @@ Panel {
                         anchors.centerIn: parent
                         text: model.label
                         color: card.hasColor ? model.color : "#ffffff"
-                        font.pixelSize: Style.font.small
+                        font.pixelSize: Style.font.caption
                       }
                     }
 
@@ -375,10 +473,39 @@ Panel {
                       elide: Text.ElideRight
                       color: card.noteTextColor
                       font.pixelSize: Style.font.body
+                      font.strikeout: model.isTodo && model.done
+                      opacity: model.isTodo && model.done ? 0.5 : 1.0
                     }
                   }
 
-                  // "x" de remoção — no canto, acima do MouseArea do card
+                  // Checkbox de to-do — canto esquerdo
+                  Rectangle {
+                    visible: model.isTodo
+                    width: 14
+                    height: 14
+                    radius: 3
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.margins: Style.space(4)
+                    color: model.done ? "#333333" : "transparent"
+                    border.width: model.done ? 0 : 1.5
+                    border.color: card.noteTextColor
+
+                    Text {
+                      anchors.centerIn: parent
+                      visible: model.done
+                      text: "✓"
+                      font.pixelSize: 9
+                      color: "#ffffff"
+                    }
+
+                    MouseArea {
+                      anchors.fill: parent
+                      onClicked: root.toggleDone(index)
+                    }
+                  }
+
+                  // "x" de remoção — canto direito
                   Rectangle {
                     width: 16
                     height: 16
@@ -418,7 +545,7 @@ Panel {
 
             Text {
               text: "Tilt"
-              font.pixelSize: Style.font.small
+              font.pixelSize: Style.font.caption
               color: root.barForeground
             }
 
@@ -433,7 +560,7 @@ Panel {
 
               Text {
                 text: "Enable slight rotation"
-                font.pixelSize: Style.font.small
+                font.pixelSize: Style.font.caption
                 color: root.barForeground
               }
             }
@@ -445,7 +572,7 @@ Panel {
 
             Text {
               text: "Default note color"
-              font.pixelSize: Style.font.small
+              font.pixelSize: Style.font.caption
               color: root.barForeground
             }
 
@@ -495,7 +622,7 @@ Panel {
               width: parent.width
               text: "\"No color\" uses default appearance of Omarchy"
               wrapMode: Text.WordWrap
-              font.pixelSize: Style.font.small
+              font.pixelSize: Style.font.caption
               color: root.barForeground
               opacity: 0.7
             }
@@ -507,7 +634,7 @@ Panel {
 
             Text {
               text: "Layout"
-              font.pixelSize: Style.font.small
+              font.pixelSize: Style.font.caption
               color: root.barForeground
             }
 
@@ -527,7 +654,7 @@ Panel {
                   anchors.centerIn: parent
                   text: "Grid"
                   color: root.layoutMode === "grid" ? "#ffffff" : root.barForeground
-                  font.pixelSize: Style.font.small
+                  font.pixelSize: Style.font.caption
                 }
 
                 MouseArea {
@@ -548,7 +675,7 @@ Panel {
                   anchors.centerIn: parent
                   text: "List"
                   color: root.layoutMode === "list" ? "#ffffff" : root.barForeground
-                  font.pixelSize: Style.font.small
+                  font.pixelSize: Style.font.caption
                 }
 
                 MouseArea {
@@ -575,7 +702,7 @@ Panel {
           Text {
             text: "‹ Back"
             color: root.barForeground
-            font.pixelSize: Style.font.small
+            font.pixelSize: Style.font.caption
             font.underline: true
 
             MouseArea {
@@ -589,7 +716,7 @@ Panel {
           Text {
             text: "Delete"
             color: root.barForeground
-            font.pixelSize: Style.font.small
+            font.pixelSize: Style.font.caption
             font.underline: true
 
             MouseArea {
@@ -600,6 +727,23 @@ Panel {
                 root.removeNote(idx)
               }
             }
+          }
+        }
+
+        RowLayout {
+          width: parent.width
+          spacing: Style.space(6)
+          visible: root.draftIsTodo
+
+          CheckBox {
+            checked: root.draftDone
+            onCheckedChanged: root.draftDone = checked
+          }
+
+          Text {
+            text: "Done"
+            font.pixelSize: Style.font.caption
+            color: root.barForeground
           }
         }
 
@@ -626,7 +770,8 @@ Panel {
           onTextChanged: root.draftLabel = text
         }
 
-        Row {
+        RowLayout {
+          width: parent.width
           spacing: Style.space(6)
 
           Repeater {
@@ -665,6 +810,19 @@ Panel {
               anchors.fill: parent
               onClicked: root.draftColor = ""
             }
+          }
+
+          Item { Layout.fillWidth: true }
+
+          CheckBox {
+            checked: root.draftIsTodo
+            onCheckedChanged: root.draftIsTodo = checked
+          }
+
+          Text {
+            text: "To-do"
+            font.pixelSize: Style.font.caption
+            color: root.barForeground
           }
         }
       }

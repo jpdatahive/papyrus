@@ -19,7 +19,9 @@ function parse(raw) {
       notes.push({
         text: n.text,
         color: typeof n.color === "string" ? n.color : "",
-        label: typeof n.label === "string" ? n.label : ""
+        label: typeof n.label === "string" ? n.label : "",
+        isTodo: typeof n.isTodo === "boolean" ? n.isTodo : false,
+        done: typeof n.done === "boolean" ? n.done : false
       })
     }
   }
@@ -31,19 +33,55 @@ function serialize(model, settings) {
   var notes = []
   for (var i = 0; i < model.count; i++) {
     var item = model.get(i)
-    notes.push({ text: item.text, color: item.color, label: item.label })
+    notes.push({
+      text: item.text,
+      color: item.color,
+      label: item.label,
+      isTodo: item.isTodo,
+      done: item.done
+    })
   }
   return JSON.stringify({ version: 1, settings: settings, notes: notes }, null, 2) + "\n"
 }
 
-function add(model, text, color, label) {
-  model.append({ text: text, color: color, label: label || "" })
+function add(model, text, color, label, isTodo) {
+  model.append({
+    text: text,
+    color: color,
+    label: label || "",
+    isTodo: !!isTodo,
+    done: false
+  })
 }
 
-function update(model, index, text, color, label) {
-  model.set(index, { text: text, color: color, label: label || "" })
+function update(model, index, text, color, label, isTodo, done) {
+  model.set(index, {
+    text: text,
+    color: color,
+    label: label || "",
+    isTodo: !!isTodo,
+    done: !!done
+  })
+}
+
+function toggleDone(model, index) {
+  var item = model.get(index)
+  model.setProperty(index, "done", !item.done)
 }
 
 function remove(model, index) {
   model.remove(index)
+}
+
+function uniqueLabels(model) {
+  var seen = {}
+  var labels = []
+  for (var i = 0; i < model.count; i++) {
+    var label = model.get(i).label
+    if (label && label.length > 0 && !seen[label]) {
+      seen[label] = true
+      labels.push(label)
+    }
+  }
+  return labels
 }
