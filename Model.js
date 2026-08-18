@@ -73,6 +73,67 @@ function remove(model, index) {
   model.remove(index)
 }
 
+function move(model, fromIndex, toIndex) {
+  if (!model || fromIndex === undefined || toIndex === undefined) return
+  if (fromIndex < 0 || fromIndex >= model.count) return
+  if (toIndex < 0 || toIndex >= model.count) return
+  if (fromIndex === toIndex) return
+  model.move(fromIndex, toIndex, 1)
+}
+
+function canMove(model, index, direction, filterLabel) {
+  if (!model || index === undefined || index < 0 || index >= model.count) return false
+  if (!filterLabel || filterLabel.length === 0) {
+    var target = index + direction
+    return target >= 0 && target < model.count
+  }
+  if (direction < 0) {
+    for (var i = index - 1; i >= 0; i--) {
+      if (model.get(i).label === filterLabel) return true
+    }
+  } else {
+    for (var j = index + 1; j < model.count; j++) {
+      if (model.get(j).label === filterLabel) return true
+    }
+  }
+  return false
+}
+
+function moveRelative(model, index, direction, filterLabel) {
+  if (!model || index === undefined || index < 0 || index >= model.count) return -1
+  if (!filterLabel || filterLabel.length === 0) {
+    var target = index + direction
+    if (target >= 0 && target < model.count) {
+      model.move(index, target, 1)
+      return target
+    }
+    return index
+  }
+
+  var targetIdx = -1
+  if (direction < 0) {
+    for (var i = index - 1; i >= 0; i--) {
+      if (model.get(i).label === filterLabel) {
+        targetIdx = i
+        break
+      }
+    }
+  } else {
+    for (var j = index + 1; j < model.count; j++) {
+      if (model.get(j).label === filterLabel) {
+        targetIdx = j
+        break
+      }
+    }
+  }
+
+  if (targetIdx !== -1) {
+    model.move(index, targetIdx, 1)
+    return targetIdx
+  }
+  return index
+}
+
 function uniqueLabels(model) {
   var seen = {}
   var labels = []

@@ -50,6 +50,12 @@ Panel {
     root.controller.hide()
   }
 
+  function switchPanel(direction) {
+    if (root.bar && typeof root.bar.switchPanelFrom === "function")
+      return root.bar.switchPanelFrom(root.hostWidget || root, direction)
+    return false
+  }
+
   ListModel { id: notesModel }
 
   function refreshLabels() {
@@ -121,6 +127,14 @@ Panel {
     saveState()
   }
 
+  function moveNote(index, direction) {
+    const targetIdx = Model.moveRelative(notesModel, index, direction, activeLabelFilter)
+    if (targetIdx !== -1 && targetIdx !== index) {
+      if (openNoteIndex === index) openNoteIndex = targetIdx
+      saveState()
+    }
+  }
+
   function toggleDone(index) {
     Model.toggleDone(notesModel, index)
     saveState()
@@ -152,6 +166,21 @@ Panel {
   onRotationEnabledChanged: saveState()
   onLayoutModeChanged: saveState()
 
+  readonly property real activeViewHeight: {
+    if (root.openNoteIndex !== -1) {
+      return detailView.implicitHeight
+    }
+    if (root.activeTab === "settings") {
+      return headerColumn.implicitHeight + Style.space(10) + settingsColumn.implicitHeight
+    }
+    var baseH = headerColumn.implicitHeight + Style.space(10) + noteFormColumn.implicitHeight
+    if (root.availableLabels.length > 0) {
+      baseH += Style.space(10) + labelFilterRow.implicitHeight
+    }
+    var notesH = notesGrid.implicitHeight
+    return baseH + (notesH > 0 ? Style.space(10) + notesH : 0)
+  }
+
   KeyboardPanel {
     id: panel
     anchorItem: root.anchorItem
@@ -160,7 +189,7 @@ Panel {
     open: root.opened
     focusTarget: keyCatcher
     contentWidth: panel.fittedContentWidth(Style.space(340))
-    contentHeight: panel.fittedContentHeight(Math.min(content.implicitHeight, Style.space(480)))
+    contentHeight: panel.fittedContentHeight(root.activeViewHeight, Style.space(560))
 
     PanelKeyCatcher {
       id: keyCatcher
@@ -169,15 +198,27 @@ Panel {
         if (root.openNoteIndex >= 0) root.closeNote(true)
         else root.close()
       }
+      onTabRequested: function(direction) { root.switchPanel(direction) }
+      onMoveRequested: function(dx, dy) {
+        if (dy !== 0 && root.openNoteIndex === -1 && notesScroll.Flickable.flickable) {
+          var flick = notesScroll.Flickable.flickable
+          flick.contentY = Math.max(0, Math.min(
+            flick.contentY + dy * Style.space(60),
+            Math.max(0, flick.contentHeight - flick.height)
+          ))
+        }
+      }
 
       Column {
         id: content
         width: parent.width
+        height: parent.height
         spacing: Style.space(10)
         visible: root.openNoteIndex === -1
 
         // Header + tabs
         Column {
+          id: headerColumn
           width: parent.width
           spacing: Style.space(8)
 
@@ -245,11 +286,19 @@ Panel {
 
         // ----- Aba Notes -----
         Column {
+          id: notesTab
           width: parent.width
+          height: Math.max(0, content.height - headerColumn.height - content.spacing)
           spacing: Style.space(10)
           visible: root.activeTab === "notes"
 
+          readonly property real availableNotesHeight: Math.max(
+            0,
+            height - noteFormColumn.height - (labelFilterRow.visible ? labelFilterRow.height + spacing : 0) - spacing
+          )
+
           Column {
+            id: noteFormColumn
             width: parent.width
             spacing: Style.space(6)
 
@@ -339,6 +388,7 @@ Panel {
 
           // Filtro por label
           Row {
+            id: labelFilterRow
             width: parent.width
             spacing: Style.space(4)
             visible: root.availableLabels.length > 0
@@ -391,23 +441,35 @@ Panel {
             }
           }
 
-          Flickable {
-            id: notesFlick
+          ScrollView {
+            id: notesScroll
             width: parent.width
-            height: Math.min(notesGrid.implicitHeight, Style.space(300))
-            contentWidth: width
-            contentHeight: notesGrid.implicitHeight
+            height: Math.min(notesGrid.implicitHeight, notesTab.availableNotesHeight)
             clip: true
-            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ScrollBar.vertical.policy: notesGrid.implicitHeight > height
+              ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
 
-            ScrollBar.vertical: ScrollBar {
-              policy: notesGrid.implicitHeight > notesFlick.height
-                ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+            WheelHandler {
+              target: notesScroll
+              acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+              onWheel: function(event) {
+                if (notesScroll.Flickable.flickable) {
+                  var flick = notesScroll.Flickable.flickable
+                  var delta = event.angleDelta.y
+                  if (delta !== 0) {
+                    flick.contentY = Math.max(0, Math.min(
+                      flick.contentY - (delta / 120) * Style.space(60),
+                      Math.max(0, flick.contentHeight - flick.height)
+                    ))
+                  }
+                }
+              }
             }
 
             GridLayout {
               id: notesGrid
-              width: notesFlick.width
+              width: notesScroll.availableWidth
               columns: root.layoutMode === "grid" ? 2 : 1
               rowSpacing: Style.space(8)
               columnSpacing: Style.space(8)
@@ -440,13 +502,14 @@ Panel {
                   // Corpo do card — clique abre a nota
                   MouseArea {
                     anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
                     onClicked: root.openNote(index)
                   }
 
                   Column {
                     anchors.fill: parent
                     anchors.margins: Style.space(8)
-                    anchors.topMargin: Style.space(18)
+                    anchors.topMargin: Style.space(22)
                     spacing: Style.space(4)
 
                     Rectangle {
@@ -501,30 +564,100 @@ Panel {
 
                     MouseArea {
                       anchors.fill: parent
+                      cursorShape: Qt.PointingHandCursor
                       onClicked: root.toggleDone(index)
                     }
                   }
 
-                  // "x" de remoção — canto direito
-                  Rectangle {
-                    width: 16
-                    height: 16
-                    radius: 8
+                  // Botões de ação no canto direito: Mover Anterior, Mover Próximo, Remover
+                  Row {
                     anchors.top: parent.top
                     anchors.right: parent.right
                     anchors.margins: Style.space(4)
-                    color: "#00000026"
+                    spacing: Style.space(3)
 
-                    Text {
-                      anchors.centerIn: parent
-                      text: "×"
-                      font.pixelSize: 11
-                      color: card.noteTextColor
+                    // Mover para trás / cima
+                    Rectangle {
+                      id: movePrevBtn
+                      width: 16
+                      height: 16
+                      radius: 8
+                      readonly property bool canMove: Model.canMove(notesModel, index, -1, root.activeLabelFilter)
+                      visible: notesModel.count > 1
+                      opacity: canMove ? (movePrevMouse.containsMouse ? 1.0 : 0.75) : 0.25
+                      color: movePrevMouse.containsMouse && canMove ? "#0000004d" : "#00000026"
+
+                      Text {
+                        anchors.centerIn: parent
+                        text: root.layoutMode === "grid" ? "‹" : "▲"
+                        font.pixelSize: 9
+                        font.bold: true
+                        color: card.noteTextColor
+                      }
+
+                      MouseArea {
+                        id: movePrevMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: movePrevBtn.canMove ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: {
+                          if (movePrevBtn.canMove) root.moveNote(index, -1)
+                        }
+                      }
                     }
 
-                    MouseArea {
-                      anchors.fill: parent
-                      onClicked: root.removeNote(index)
+                    // Mover para frente / baixo
+                    Rectangle {
+                      id: moveNextBtn
+                      width: 16
+                      height: 16
+                      radius: 8
+                      readonly property bool canMove: Model.canMove(notesModel, index, 1, root.activeLabelFilter)
+                      visible: notesModel.count > 1
+                      opacity: canMove ? (moveNextMouse.containsMouse ? 1.0 : 0.75) : 0.25
+                      color: moveNextMouse.containsMouse && canMove ? "#0000004d" : "#00000026"
+
+                      Text {
+                        anchors.centerIn: parent
+                        text: root.layoutMode === "grid" ? "›" : "▼"
+                        font.pixelSize: 9
+                        font.bold: true
+                        color: card.noteTextColor
+                      }
+
+                      MouseArea {
+                        id: moveNextMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: moveNextBtn.canMove ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: {
+                          if (moveNextBtn.canMove) root.moveNote(index, 1)
+                        }
+                      }
+                    }
+
+                    // "x" de remoção
+                    Rectangle {
+                      id: removeBtn
+                      width: 16
+                      height: 16
+                      radius: 8
+                      color: removeMouse.containsMouse ? "#0000004d" : "#00000026"
+
+                      Text {
+                        anchors.centerIn: parent
+                        text: "×"
+                        font.pixelSize: 11
+                        color: card.noteTextColor
+                      }
+
+                      MouseArea {
+                        id: removeMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.removeNote(index)
+                      }
                     }
                   }
                 }
@@ -535,6 +668,7 @@ Panel {
 
         // ----- Aba Settings -----
         Column {
+          id: settingsColumn
           width: parent.width
           spacing: Style.space(14)
           visible: root.activeTab === "settings"
@@ -707,7 +841,74 @@ Panel {
 
             MouseArea {
               anchors.fill: parent
+              cursorShape: Qt.PointingHandCursor
               onClicked: root.closeNote(true)
+            }
+          }
+
+          Item { Layout.fillWidth: true }
+
+          Row {
+            spacing: Style.space(8)
+            visible: notesModel.count > 1
+
+            Text {
+              id: detailMovePrev
+              text: "‹ Move earlier"
+              color: root.barForeground
+              font.pixelSize: Style.font.caption
+              font.underline: true
+              readonly property bool canMove: Model.canMove(notesModel, root.openNoteIndex, -1, "")
+              opacity: canMove ? (detailMovePrevMouse.containsMouse ? 1.0 : 0.75) : 0.3
+              enabled: canMove
+
+              MouseArea {
+                id: detailMovePrevMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: detailMovePrev.canMove ? Qt.PointingHandCursor : Qt.ArrowCursor
+                onClicked: if (detailMovePrev.canMove) {
+                  root.closeNote(true)
+                  var prevIdx = Model.moveRelative(notesModel, root.openNoteIndex, -1, "")
+                  if (prevIdx !== -1) {
+                    root.openNote(prevIdx)
+                    root.saveState()
+                  }
+                }
+              }
+            }
+
+            Text {
+              text: "•"
+              color: root.barForeground
+              font.pixelSize: Style.font.caption
+              opacity: 0.5
+            }
+
+            Text {
+              id: detailMoveNext
+              text: "Move later ›"
+              color: root.barForeground
+              font.pixelSize: Style.font.caption
+              font.underline: true
+              readonly property bool canMove: Model.canMove(notesModel, root.openNoteIndex, 1, "")
+              opacity: canMove ? (detailMoveNextMouse.containsMouse ? 1.0 : 0.75) : 0.3
+              enabled: canMove
+
+              MouseArea {
+                id: detailMoveNextMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: detailMoveNext.canMove ? Qt.PointingHandCursor : Qt.ArrowCursor
+                onClicked: if (detailMoveNext.canMove) {
+                  root.closeNote(true)
+                  var nextIdx = Model.moveRelative(notesModel, root.openNoteIndex, 1, "")
+                  if (nextIdx !== -1) {
+                    root.openNote(nextIdx)
+                    root.saveState()
+                  }
+                }
+              }
             }
           }
 
@@ -721,6 +922,7 @@ Panel {
 
             MouseArea {
               anchors.fill: parent
+              cursorShape: Qt.PointingHandCursor
               onClicked: {
                 const idx = root.openNoteIndex
                 root.openNoteIndex = -1
