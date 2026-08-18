@@ -1,5 +1,9 @@
+function generateId() {
+  return "note-" + Date.now().toString(36) + "-" + Math.random().toString(36).substring(2, 8)
+}
+
 function parse(raw) {
-  var empty = { settings: null, notes: [] }
+  var empty = { version: 2, settings: null, notes: [] }
   if (!raw || raw.trim().length === 0) return empty
 
   var data
@@ -12,21 +16,35 @@ function parse(raw) {
 
   var notes = []
   var stored = data && data.notes
+  var now = Date.now()
+
   if (stored && stored.length !== undefined) {
     for (var i = 0; i < stored.length; i++) {
       var n = stored[i]
       if (!n || typeof n.text !== "string" || n.text.trim().length === 0) continue
+
+      var createdAt = typeof n.createdAt === "number" && !isNaN(n.createdAt) ? n.createdAt : now
+      var updatedAt = typeof n.updatedAt === "number" && !isNaN(n.updatedAt) ? n.updatedAt : createdAt
+
       notes.push({
+        id: typeof n.id === "string" && n.id.length > 0 ? n.id : generateId(),
         text: n.text,
         color: typeof n.color === "string" ? n.color : "",
         label: typeof n.label === "string" ? n.label : "",
         isTodo: typeof n.isTodo === "boolean" ? n.isTodo : false,
-        done: typeof n.done === "boolean" ? n.done : false
+        done: typeof n.done === "boolean" ? n.done : false,
+        pinned: typeof n.pinned === "boolean" ? n.pinned : false,
+        createdAt: createdAt,
+        updatedAt: updatedAt
       })
     }
   }
 
-  return { settings: (data && data.settings) || null, notes: notes }
+  return {
+    version: 2,
+    settings: (data && data.settings) || null,
+    notes: notes
+  }
 }
 
 function serialize(model, settings) {
@@ -34,42 +52,70 @@ function serialize(model, settings) {
   for (var i = 0; i < model.count; i++) {
     var item = model.get(i)
     notes.push({
-      text: item.text,
-      color: item.color,
-      label: item.label,
-      isTodo: item.isTodo,
-      done: item.done
+      id: item.id || generateId(),
+      text: item.text || "",
+      color: item.color || "",
+      label: item.label || "",
+      isTodo: !!item.isTodo,
+      done: !!item.done,
+      pinned: !!item.pinned,
+      createdAt: typeof item.createdAt === "number" ? item.createdAt : Date.now(),
+      updatedAt: typeof item.updatedAt === "number" ? item.updatedAt : Date.now()
     })
   }
-  return JSON.stringify({ version: 1, settings: settings, notes: notes }, null, 2) + "\n"
+  return JSON.stringify({ version: 2, settings: settings || {}, notes: notes }, null, 2) + "\n"
 }
 
-function add(model, text, color, label, isTodo) {
-  model.append({
+function add(model, text, color, label, isTodo, pinned) {
+  var now = Date.now()
+  var newNote = {
+    id: generateId(),
     text: text,
-    color: color,
+    color: color || "",
     label: label || "",
     isTodo: !!isTodo,
-    done: false
-  })
+    done: false,
+    pinned: !!pinned,
+    createdAt: now,
+    updatedAt: now
+  }
+  model.append(newNote)
+  return newNote
 }
 
-function update(model, index, text, color, label, isTodo, done) {
+function update(model, index, text, color, label, isTodo, done, pinned) {
+  if (!model || index === undefined || index < 0 || index >= model.count) return
+  var item = model.get(index)
+  var now = Date.now()
   model.set(index, {
-    text: text,
-    color: color,
-    label: label || "",
-    isTodo: !!isTodo,
-    done: !!done
+    id: item.id || generateId(),
+    text: text !== undefined ? text : item.text,
+    color: color !== undefined ? color : item.color,
+    label: label !== undefined ? label : (item.label || ""),
+    isTodo: isTodo !== undefined ? !!isTodo : !!item.isTodo,
+    done: done !== undefined ? !!done : !!item.done,
+    pinned: pinned !== undefined ? !!pinned : !!item.pinned,
+    createdAt: item.createdAt || now,
+    updatedAt: now
   })
 }
 
 function toggleDone(model, index) {
+  if (!model || index === undefined || index < 0 || index >= model.count) return
   var item = model.get(index)
   model.setProperty(index, "done", !item.done)
+  model.setProperty(index, "updatedAt", Date.now())
+}
+
+function togglePin(model, index) {
+  if (!model || index === undefined || index < 0 || index >= model.count) return
+  var item = model.get(index)
+  model.setProperty(index, "pinned", !item.pinned)
+  model.setProperty(index, "updatedAt", Date.now())
 }
 
 function remove(model, index) {
+  if (!model || index === undefined || index < 0 || index >= model.count) return
   model.remove(index)
 }
 
@@ -145,4 +191,39 @@ function uniqueLabels(model) {
     }
   }
   return labels
+}
+
+function todoCounts(model) {
+  var total = 0
+  var done = 0
+  for (var i = 0; i < model.count; i++) {
+    var item = model.get(i)
+    if (item.isTodo) {
+      total++
+      if (item.done) done++
+    }
+  }
+  return {
+    total: total,
+    done: done,
+    pending: total - done
+  }
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    generateId: generateId,
+    parse: parse,
+    serialize: serialize,
+    add: add,
+    update: update,
+    toggleDone: toggleDone,
+    togglePin: togglePin,
+    remove: remove,
+    move: move,
+    canMove: canMove,
+    moveRelative: moveRelative,
+    uniqueLabels: uniqueLabels,
+    todoCounts: todoCounts
+  }
 }

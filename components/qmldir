@@ -1,0 +1,7 @@
+HeaderBar 1.0 HeaderBar.qml
+NoteForm 1.0 NoteForm.qml
+LabelFilterRow 1.0 LabelFilterRow.qml
+NoteCard 1.0 NoteCard.qml
+NotesView 1.0 NotesView.qml
+NoteDetailView 1.0 NoteDetailView.qml
+SettingsView 1.0 SettingsView.qml
