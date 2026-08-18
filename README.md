@@ -18,6 +18,12 @@ Sticky-note style quick notes for the [Omarchy Quattro](https://omarchy.org/) ba
 omarchy plugin add https://github.com/jpdatahive/papyrus.git --enable
 ```
 
+## Update
+
+```sh
+omarchy plugin update sisyphus.papyrus
+```
+
 ## Usage
 
 Click the notes button (🗒️) in the bar to open or close the panel. The button shows the current note count. Press Escape to close the panel.
