@@ -66,6 +66,29 @@ function serialize(model, settings) {
   return JSON.stringify({ version: 2, settings: settings || {}, notes: notes }, null, 2) + "\n"
 }
 
+function matchesFilterAndSearch(item, filterLabel, searchQuery) {
+  if (!item) return false
+  if (filterLabel && filterLabel.length > 0 && item.label !== filterLabel) {
+    return false
+  }
+  if (searchQuery && searchQuery.trim().length > 0) {
+    var q = searchQuery.trim().toLowerCase()
+    if (q === ":todo" || q === "is:todo") {
+      return !!item.isTodo
+    }
+    if (q === ":done" || q === "is:done") {
+      return !!item.isTodo && !!item.done
+    }
+    if (q === ":pending" || q === "is:pending") {
+      return !!item.isTodo && !item.done
+    }
+    var matchText = item.text && item.text.toLowerCase().indexOf(q) !== -1
+    var matchLabel = item.label && item.label.toLowerCase().indexOf(q) !== -1
+    if (!matchText && !matchLabel) return false
+  }
+  return true
+}
+
 function add(model, text, color, label, isTodo, pinned) {
   var now = Date.now()
   var newNote = {
@@ -79,7 +102,16 @@ function add(model, text, color, label, isTodo, pinned) {
     createdAt: now,
     updatedAt: now
   }
-  model.append(newNote)
+  if (pinned) {
+    var insertIdx = 0
+    for (var i = 0; i < model.count; i++) {
+      if (model.get(i).pinned) insertIdx = i + 1
+      else break
+    }
+    model.insert(insertIdx, newNote)
+  } else {
+    model.append(newNote)
+  }
   return newNote
 }
 
@@ -108,10 +140,23 @@ function toggleDone(model, index) {
 }
 
 function togglePin(model, index) {
-  if (!model || index === undefined || index < 0 || index >= model.count) return
+  if (!model || index === undefined || index < 0 || index >= model.count) return index
   var item = model.get(index)
-  model.setProperty(index, "pinned", !item.pinned)
+  var newPinned = !item.pinned
+  model.setProperty(index, "pinned", newPinned)
   model.setProperty(index, "updatedAt", Date.now())
+
+  var pinnedCount = 0
+  for (var i = 0; i < model.count; i++) {
+    if (i !== index && model.get(i).pinned) pinnedCount++
+  }
+
+  var targetIdx = pinnedCount
+  if (index !== targetIdx) {
+    model.move(index, targetIdx, 1)
+    return targetIdx
+  }
+  return index
 }
 
 function remove(model, index) {
@@ -127,55 +172,35 @@ function move(model, fromIndex, toIndex) {
   model.move(fromIndex, toIndex, 1)
 }
 
-function canMove(model, index, direction, filterLabel) {
+function canMove(model, index, direction, filterLabel, searchQuery) {
   if (!model || index === undefined || index < 0 || index >= model.count) return false
-  if (!filterLabel || filterLabel.length === 0) {
-    var target = index + direction
-    return target >= 0 && target < model.count
-  }
-  if (direction < 0) {
-    for (var i = index - 1; i >= 0; i--) {
-      if (model.get(i).label === filterLabel) return true
+  var currentItem = model.get(index)
+  var currentPinned = !!currentItem.pinned
+
+  var i = index + direction
+  while (i >= 0 && i < model.count) {
+    var targetItem = model.get(i)
+    if (!!targetItem.pinned === currentPinned && matchesFilterAndSearch(targetItem, filterLabel, searchQuery)) {
+      return true
     }
-  } else {
-    for (var j = index + 1; j < model.count; j++) {
-      if (model.get(j).label === filterLabel) return true
-    }
+    i += direction
   }
   return false
 }
 
-function moveRelative(model, index, direction, filterLabel) {
+function moveRelative(model, index, direction, filterLabel, searchQuery) {
   if (!model || index === undefined || index < 0 || index >= model.count) return -1
-  if (!filterLabel || filterLabel.length === 0) {
-    var target = index + direction
-    if (target >= 0 && target < model.count) {
-      model.move(index, target, 1)
-      return target
-    }
-    return index
-  }
+  var currentItem = model.get(index)
+  var currentPinned = !!currentItem.pinned
 
-  var targetIdx = -1
-  if (direction < 0) {
-    for (var i = index - 1; i >= 0; i--) {
-      if (model.get(i).label === filterLabel) {
-        targetIdx = i
-        break
-      }
+  var i = index + direction
+  while (i >= 0 && i < model.count) {
+    var targetItem = model.get(i)
+    if (!!targetItem.pinned === currentPinned && matchesFilterAndSearch(targetItem, filterLabel, searchQuery)) {
+      model.move(index, i, 1)
+      return i
     }
-  } else {
-    for (var j = index + 1; j < model.count; j++) {
-      if (model.get(j).label === filterLabel) {
-        targetIdx = j
-        break
-      }
-    }
-  }
-
-  if (targetIdx !== -1) {
-    model.move(index, targetIdx, 1)
-    return targetIdx
+    i += direction
   }
   return index
 }
@@ -215,6 +240,7 @@ if (typeof module !== "undefined" && module.exports) {
     generateId: generateId,
     parse: parse,
     serialize: serialize,
+    matchesFilterAndSearch: matchesFilterAndSearch,
     add: add,
     update: update,
     toggleDone: toggleDone,

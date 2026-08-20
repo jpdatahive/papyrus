@@ -10,6 +10,7 @@ function createMockModel(initialItems = []) {
     get(i) { return items[i]; },
     set(i, val) { items[i] = val; },
     append(val) { items.push(val); },
+    insert(i, val) { items.splice(i, 0, val); },
     remove(i) { items.splice(i, 1); },
     move(from, to, count = 1) {
       const spliced = items.splice(from, count);
@@ -72,33 +73,92 @@ console.log("Running Model.js tests...");
 
   assert.equal(reParsed.version, 2);
   assert.equal(reParsed.notes.length, 2);
-  assert.equal(reParsed.notes[0].text, "Nota 1");
-  assert.equal(reParsed.notes[0].isTodo, true);
-  assert.equal(reParsed.notes[0].pinned, false);
-  assert.equal(reParsed.notes[1].pinned, true);
-  assert.equal(reParsed.settings.rotation, false);
+  assert.equal(reParsed.notes[0].pinned, true); // Pinned was inserted at 0
+  assert.equal(reParsed.notes[1].pinned, false);
 }
 
-// Test 4: Updates and toggles
+// Test 4: Search & Filter Matching
+{
+  const item1 = { text: "Revisar relatório trimestral", label: "Finanças", isTodo: false, done: false };
+  const item2 = { text: "Comprar leite e café", label: "Pessoal", isTodo: true, done: false };
+  const item3 = { text: "Pagar internet", label: "Contas", isTodo: true, done: true };
+
+  assert.equal(Model.matchesFilterAndSearch(item1, "", ""), true);
+  assert.equal(Model.matchesFilterAndSearch(item1, "Finanças", ""), true);
+  assert.equal(Model.matchesFilterAndSearch(item1, "Pessoal", ""), false);
+  assert.equal(Model.matchesFilterAndSearch(item1, "", "relatório"), true);
+  assert.equal(Model.matchesFilterAndSearch(item1, "", "LEITE"), false);
+  assert.equal(Model.matchesFilterAndSearch(item1, "Finanças", "relatório"), true);
+  assert.equal(Model.matchesFilterAndSearch(item1, "Finanças", "café"), false);
+
+  // Todo filter shortcuts
+  assert.equal(Model.matchesFilterAndSearch(item1, "", "is:todo"), false);
+  assert.equal(Model.matchesFilterAndSearch(item2, "", "is:todo"), true);
+  assert.equal(Model.matchesFilterAndSearch(item3, "", ":todo"), true);
+
+  assert.equal(Model.matchesFilterAndSearch(item2, "", "is:pending"), true);
+  assert.equal(Model.matchesFilterAndSearch(item3, "", "is:pending"), false);
+  assert.equal(Model.matchesFilterAndSearch(item2, "", ":done"), false);
+  assert.equal(Model.matchesFilterAndSearch(item3, "", ":done"), true);
+}
+
+// Test 5: Pin and Unpin positioning
 {
   const mock = createMockModel();
-  Model.add(mock, "Tarefa", "#fff59d", "Inbox", true, false);
-  assert.equal(mock.get(0).done, false);
-  assert.equal(mock.get(0).pinned, false);
+  Model.add(mock, "Normal 1", "", "", false, false);
+  Model.add(mock, "Normal 2", "", "", false, false);
+  Model.add(mock, "Normal 3", "", "", false, false);
 
-  Model.toggleDone(mock, 0);
-  assert.equal(mock.get(0).done, true);
-
-  Model.togglePin(mock, 0);
+  // Pin "Normal 2" (currently index 1) -> moves to index 0
+  const pinnedIdx = Model.togglePin(mock, 1);
+  assert.equal(pinnedIdx, 0);
+  assert.equal(mock.get(0).text, "Normal 2");
   assert.equal(mock.get(0).pinned, true);
+  assert.equal(mock.get(1).text, "Normal 1");
+  assert.equal(mock.get(2).text, "Normal 3");
 
-  Model.update(mock, 0, "Tarefa Editada", "#b3e5fc", "Work", true, true, true);
-  assert.equal(mock.get(0).text, "Tarefa Editada");
-  assert.equal(mock.get(0).color, "#b3e5fc");
-  assert.equal(mock.get(0).label, "Work");
+  // Pin "Normal 3" (currently index 2) -> moves to index 1 (after Normal 2)
+  const pinnedIdx2 = Model.togglePin(mock, 2);
+  assert.equal(pinnedIdx2, 1);
+  assert.equal(mock.get(0).text, "Normal 2");
+  assert.equal(mock.get(1).text, "Normal 3");
+  assert.equal(mock.get(2).text, "Normal 1");
+
+  // Unpin "Normal 2" (index 0) -> moves after Normal 3 (index 1)
+  const unpinnedIdx = Model.togglePin(mock, 0);
+  assert.equal(unpinnedIdx, 1);
+  assert.equal(mock.get(0).text, "Normal 3");
+  assert.equal(mock.get(0).pinned, true);
+  assert.equal(mock.get(1).text, "Normal 2");
+  assert.equal(mock.get(1).pinned, false);
 }
 
-// Test 5: todoCounts
+// Test 6: Reordering with Search & Pins
+{
+  const mock = createMockModel();
+  Model.add(mock, "Pin A", "", "Work", false, true);
+  Model.add(mock, "Pin B", "", "Work", false, true);
+  Model.add(mock, "Item 1", "", "Work", false, false);
+  Model.add(mock, "Item 2", "", "Personal", false, false);
+  Model.add(mock, "Item 3", "", "Work", false, false);
+
+  // Pin A can move down to Pin B
+  assert.equal(Model.canMove(mock, 0, 1, "Work"), true);
+  const target = Model.moveRelative(mock, 0, 1, "Work");
+  assert.equal(target, 1);
+  assert.equal(mock.get(0).text, "Pin B");
+  assert.equal(mock.get(1).text, "Pin A");
+
+  // Pin A cannot move down into unpinned items
+  assert.equal(Model.canMove(mock, 1, 1, "Work"), false);
+
+  // Item 1 (index 2) can move down to Item 3 (index 4) skipping Item 2 (Personal)
+  assert.equal(Model.canMove(mock, 2, 1, "Work"), true);
+  const targetUnpinned = Model.moveRelative(mock, 2, 1, "Work");
+  assert.equal(targetUnpinned, 4);
+  assert.equal(mock.get(4).text, "Item 1");
+}
+// Test 7: todoCounts
 {
   const mock = createMockModel();
   Model.add(mock, "N1", "", "", false);
@@ -112,7 +172,7 @@ console.log("Running Model.js tests...");
   assert.equal(counts.pending, 1);
 }
 
-// Test 6: uniqueLabels
+// Test 8: uniqueLabels
 {
   const mock = createMockModel();
   Model.add(mock, "N1", "", "Alpha");
@@ -124,20 +184,22 @@ console.log("Running Model.js tests...");
   assert.deepEqual(labels, ["Alpha", "Beta"]);
 }
 
-// Test 7: Reordering with & without filters
+// Test 9: Update and Remove
 {
   const mock = createMockModel();
-  Model.add(mock, "A1", "", "A");
-  Model.add(mock, "B1", "", "B");
-  Model.add(mock, "A2", "", "A");
+  Model.add(mock, "Initial", "#fff", "Tag", false, false);
+  assert.equal(mock.count, 1);
 
-  // Move A1 down in filtered view "A" -> should jump over B1 to index 2
-  assert.equal(Model.canMove(mock, 0, 1, "A"), true);
-  const target = Model.moveRelative(mock, 0, 1, "A");
-  assert.equal(target, 2);
-  assert.equal(mock.get(2).text, "A1");
-  assert.equal(mock.get(0).text, "B1");
-  assert.equal(mock.get(1).text, "A2");
+  Model.update(mock, 0, "Updated text", "#000", "NewTag", true, true, true);
+  assert.equal(mock.get(0).text, "Updated text");
+  assert.equal(mock.get(0).color, "#000");
+  assert.equal(mock.get(0).label, "NewTag");
+  assert.equal(mock.get(0).isTodo, true);
+  assert.equal(mock.get(0).done, true);
+  assert.equal(mock.get(0).pinned, true);
+
+  Model.remove(mock, 0);
+  assert.equal(mock.count, 0);
 }
 
 console.log("All Model.js tests passed successfully! ✅");

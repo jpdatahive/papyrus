@@ -14,16 +14,32 @@ Column {
   property var notesModel: null
   property int openNoteIndex: -1
 
-  property string draftText: ""
+  readonly property string draftText: detailTextArea.text
+  readonly property string draftLabel: detailLabelField.text
   property string draftColor: ""
-  property string draftLabel: ""
   property bool draftIsTodo: false
   property bool draftDone: false
   property bool draftPinned: false
+  readonly property bool isFocused: detailTextArea.activeFocus || detailLabelField.activeFocus
 
   signal backRequested()
   signal deleteRequested()
   signal moveRequested(int direction)
+
+  function loadNote(item) {
+    if (!item) return
+    detailTextArea.text = item.text || ""
+    detailLabelField.text = item.label || ""
+    draftColor = item.color || ""
+    draftIsTodo = !!item.isTodo
+    draftDone = !!item.done
+    draftPinned = !!item.pinned
+  }
+
+  Keys.onEscapePressed: function(event) {
+    root.backRequested()
+    event.accepted = true
+  }
 
   RowLayout {
     width: parent.width
@@ -116,8 +132,9 @@ Column {
     visible: root.draftIsTodo
 
     CheckBox {
+      id: doneCheckBox
       checked: root.draftDone
-      onCheckedChanged: root.draftDone = checked
+      onToggled: root.draftDone = checked
     }
 
     Text {
@@ -135,10 +152,8 @@ Column {
     TextArea {
       id: detailTextArea
       width: parent.width
-      text: root.draftText
       wrapMode: TextArea.Wrap
       font.pixelSize: Style.font.body
-      onTextChanged: root.draftText = text
     }
   }
 
@@ -146,8 +161,6 @@ Column {
     id: detailLabelField
     width: parent.width
     placeholderText: "Label (optional)"
-    text: root.draftLabel
-    onTextChanged: root.draftLabel = text
   }
 
   RowLayout {
@@ -177,7 +190,7 @@ Column {
       height: 18
       radius: 9
       color: "transparent"
-      border.width: 1
+      border.width: root.draftColor === "" ? 2 : 1
       border.color: root.barForeground
 
       Text {
@@ -197,8 +210,21 @@ Column {
     Item { Layout.fillWidth: true }
 
     CheckBox {
+      id: pinnedCheckBox
+      checked: root.draftPinned
+      onToggled: root.draftPinned = checked
+    }
+
+    Text {
+      text: "Pinned"
+      font.pixelSize: Style.font.caption
+      color: root.barForeground
+    }
+
+    CheckBox {
+      id: todoCheckBox
       checked: root.draftIsTodo
-      onCheckedChanged: root.draftIsTodo = checked
+      onToggled: root.draftIsTodo = checked
     }
 
     Text {

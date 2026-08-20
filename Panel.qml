@@ -16,6 +16,11 @@ Panel {
   property var anchorItem: null
   property var hostWidget: null
   readonly property int noteCount: notesModel.count
+  property int stateRevision: 0
+  readonly property var todoStats: {
+    stateRevision;
+    return Model.todoCounts(notesModel);
+  }
 
   // Preferências
   property string activeTab: "notes" // "notes" | "settings"
@@ -23,22 +28,16 @@ Panel {
   property string defaultColor: stickyColors[0] // "" = sem cor
   property string layoutMode: "grid" // "grid" | "list"
 
-  // Filtro por label
+  // Filtro por label e busca
   property string activeLabelFilter: "" // "" = todas
   property var availableLabels: []
+  property string searchQuery: ""
 
   // Composição de nova nota
   property string selectedNewColor: defaultColor
-  property bool newIsTodo: false
 
   // Nota aberta em tela cheia dentro do painel
   property int openNoteIndex: -1
-  property string draftText: ""
-  property string draftColor: ""
-  property string draftLabel: ""
-  property bool draftIsTodo: false
-  property bool draftDone: false
-  property bool draftPinned: false
 
   readonly property var stickyColors: [
     "#fff59d", "#ffccbc", "#c8e6c9", "#b3e5fc", "#e1bee7"
@@ -101,6 +100,7 @@ Panel {
     }
     stateLoaded = true
     refreshLabels()
+    stateRevision++
   }
 
   function saveState() {
@@ -116,6 +116,7 @@ Panel {
     if (!text || text.trim().length === 0) return
     Model.add(notesModel, text.trim(), color !== undefined ? color : selectedNewColor, label ? label.trim() : "", isTodo)
     refreshLabels()
+    stateRevision++
     saveState()
   }
 
@@ -123,37 +124,56 @@ Panel {
     if (openNoteIndex === index) openNoteIndex = -1
     Model.remove(notesModel, index)
     refreshLabels()
+    stateRevision++
     saveState()
   }
 
   function moveNote(index, direction) {
-    const targetIdx = Model.moveRelative(notesModel, index, direction, activeLabelFilter)
+    const targetIdx = Model.moveRelative(notesModel, index, direction, activeLabelFilter, searchQuery)
     if (targetIdx !== -1 && targetIdx !== index) {
-      if (openNoteIndex === index) openNoteIndex = targetIdx
+      if (openNoteIndex === index) {
+        openNoteIndex = targetIdx
+        detailView.loadNote(notesModel.get(targetIdx))
+      }
       saveState()
     }
   }
 
   function toggleDone(index) {
     Model.toggleDone(notesModel, index)
+    stateRevision++
+    saveState()
+  }
+
+  function togglePin(index) {
+    const targetIdx = Model.togglePin(notesModel, index)
+    if (openNoteIndex === index) {
+      openNoteIndex = targetIdx
+      detailView.loadNote(notesModel.get(targetIdx))
+    }
     saveState()
   }
 
   function openNote(index) {
-    const item = notesModel.get(index)
-    draftText = item.text
-    draftColor = item.color
-    draftLabel = item.label
-    draftIsTodo = item.isTodo
-    draftDone = item.done
-    draftPinned = item.pinned
+    if (index < 0 || index >= notesModel.count) return
     openNoteIndex = index
+    detailView.loadNote(notesModel.get(index))
   }
 
   function closeNote(save) {
-    if (save && openNoteIndex >= 0) {
-      Model.update(notesModel, openNoteIndex, draftText, draftColor, draftLabel, draftIsTodo, draftDone, draftPinned)
+    if (save && openNoteIndex >= 0 && openNoteIndex < notesModel.count) {
+      Model.update(
+        notesModel,
+        openNoteIndex,
+        detailView.draftText,
+        detailView.draftColor,
+        detailView.draftLabel,
+        detailView.draftIsTodo,
+        detailView.draftDone,
+        detailView.draftPinned
+      )
       refreshLabels()
+      stateRevision++
       saveState()
     }
     openNoteIndex = -1
@@ -174,6 +194,9 @@ Panel {
       return headerBar.implicitHeight + Style.space(10) + settingsView.implicitHeight
     }
     var baseH = headerBar.implicitHeight + Style.space(10) + noteForm.implicitHeight
+    if (notesModel.count > 0) {
+      baseH += Style.space(10) + searchBar.implicitHeight
+    }
     if (root.availableLabels.length > 0) {
       baseH += Style.space(10) + labelFilter.implicitHeight
     }
@@ -194,8 +217,10 @@ Panel {
     PanelKeyCatcher {
       id: keyCatcher
       anchors.fill: parent
+      blocked: (noteForm && noteForm.isFocused) || (searchBar && searchBar.isFocused) || (detailView && detailView.isFocused) || (root.openNoteIndex !== -1)
       onCloseRequested: {
         if (root.openNoteIndex >= 0) root.closeNote(true)
+        else if (noteForm && noteForm.expanded) noteForm.expanded = false
         else root.close()
       }
       onTabRequested: function(direction) { root.switchPanel(direction) }
@@ -216,6 +241,7 @@ Panel {
           id: headerBar
           barForeground: root.barForeground
           activeTab: root.activeTab
+          todoStats: root.todoStats
           onTabSelected: function(tab) { root.activeTab = tab }
         }
 
@@ -229,18 +255,25 @@ Panel {
 
           readonly property real availableNotesHeight: Math.max(
             0,
-            height - noteForm.height - (labelFilter.visible ? labelFilter.height + spacing : 0) - spacing
+            height - noteForm.height - (searchBar.visible ? searchBar.height + spacing : 0) - (labelFilter.visible ? labelFilter.height + spacing : 0) - spacing
           )
 
           NoteForm {
             id: noteForm
             barForeground: root.barForeground
             stickyColors: root.stickyColors
+            defaultColor: root.defaultColor
             selectedColor: root.selectedNewColor
-            isTodo: root.newIsTodo
             onAddRequested: function(text, label, color, isTodo) {
               root.addNote(text, label, color, isTodo)
             }
+          }
+
+          SearchBar {
+            id: searchBar
+            visible: notesModel.count > 0
+            barForeground: root.barForeground
+            onSearchChanged: function(query) { root.searchQuery = query }
           }
 
           LabelFilterRow {
@@ -259,9 +292,11 @@ Panel {
             layoutMode: root.layoutMode
             rotationEnabled: root.rotationEnabled
             activeLabelFilter: root.activeLabelFilter
+            searchQuery: root.searchQuery
 
             onOpenNote: function(idx) { root.openNote(idx) }
             onToggleDone: function(idx) { root.toggleDone(idx) }
+            onTogglePin: function(idx) { root.togglePin(idx) }
             onMoveNote: function(idx, dir) { root.moveNote(idx, dir) }
             onRemoveNote: function(idx) { root.removeNote(idx) }
           }
@@ -292,20 +327,6 @@ Panel {
         notesModel: notesModel
         openNoteIndex: root.openNoteIndex
 
-        draftText: root.draftText
-        draftColor: root.draftColor
-        draftLabel: root.draftLabel
-        draftIsTodo: root.draftIsTodo
-        draftDone: root.draftDone
-        draftPinned: root.draftPinned
-
-        onDraftTextChanged: root.draftText = draftText
-        onDraftColorChanged: root.draftColor = draftColor
-        onDraftLabelChanged: root.draftLabel = draftLabel
-        onDraftIsTodoChanged: root.draftIsTodo = draftIsTodo
-        onDraftDoneChanged: root.draftDone = draftDone
-        onDraftPinnedChanged: root.draftPinned = draftPinned
-
         onBackRequested: root.closeNote(true)
         onDeleteRequested: {
           const idx = root.openNoteIndex
@@ -313,9 +334,22 @@ Panel {
           root.removeNote(idx)
         }
         onMoveRequested: function(direction) {
-          root.closeNote(true)
-          var targetIdx = Model.moveRelative(notesModel, root.openNoteIndex, direction, "")
+          if (root.openNoteIndex < 0 || root.openNoteIndex >= notesModel.count) return
+          Model.update(
+            notesModel,
+            root.openNoteIndex,
+            detailView.draftText,
+            detailView.draftColor,
+            detailView.draftLabel,
+            detailView.draftIsTodo,
+            detailView.draftDone,
+            detailView.draftPinned
+          )
+          var currentIdx = root.openNoteIndex
+          var targetIdx = Model.moveRelative(notesModel, currentIdx, direction, "")
           if (targetIdx !== -1) {
+            refreshLabels()
+            stateRevision++
             root.openNote(targetIdx)
             root.saveState()
           }

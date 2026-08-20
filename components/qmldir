@@ -1,5 +1,6 @@
 HeaderBar 1.0 HeaderBar.qml
 NoteForm 1.0 NoteForm.qml
+SearchBar 1.0 SearchBar.qml
 LabelFilterRow 1.0 LabelFilterRow.qml
 NoteCard 1.0 NoteCard.qml
 NotesView 1.0 NotesView.qml

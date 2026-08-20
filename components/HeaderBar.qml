@@ -9,6 +9,7 @@ Column {
 
   property color barForeground: "#ffffff"
   property string activeTab: "notes" // "notes" | "settings"
+  property var todoStats: ({ total: 0, done: 0, pending: 0 })
   signal tabSelected(string tab)
 
   RowLayout {
@@ -23,6 +24,38 @@ Column {
     }
 
     Item { Layout.fillWidth: true }
+
+    Rectangle {
+      visible: !!root.todoStats && root.todoStats.total > 0
+      height: Style.space(20)
+      radius: Style.space(10)
+      color: (root.todoStats && root.todoStats.done === root.todoStats.total) ? "#0000004d" : "#00000026"
+      border.width: 1
+      border.color: (root.todoStats && root.todoStats.done === root.todoStats.total) ? root.barForeground : Util.alpha(root.barForeground, 0.4)
+      implicitWidth: badgeRow.implicitWidth + Style.space(12)
+
+      Row {
+        id: badgeRow
+        anchors.centerIn: parent
+        spacing: Style.space(4)
+
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          text: "\uf00c"
+          font.pixelSize: Style.font.caption
+          color: root.barForeground
+          opacity: (root.todoStats && root.todoStats.done === root.todoStats.total) ? 1.0 : 0.6
+        }
+
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          text: root.todoStats ? (root.todoStats.done + "/" + root.todoStats.total) : ""
+          font.pixelSize: Style.font.caption
+          font.bold: true
+          color: root.barForeground
+        }
+      }
+    }
   }
 
   Row {

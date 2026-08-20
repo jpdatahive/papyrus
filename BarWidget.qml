@@ -42,8 +42,16 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: "🗒️ " + (panelLoader.item ? panelLoader.item.noteCount : 0)
-    tooltipText: "Open Papyrus"
+    text: "\uf249 " + (panelLoader.item ? panelLoader.item.noteCount : 0)
+    tooltipText: {
+      if (!panelLoader.item) return "Open Papyrus"
+      var count = panelLoader.item.noteCount
+      var stats = panelLoader.item.todoStats
+      if (stats && stats.total > 0) {
+        return "Papyrus (" + count + " " + (count === 1 ? "note" : "notes") + ", " + stats.done + "/" + stats.total + " to-dos)"
+      }
+      return "Papyrus (" + count + " " + (count === 1 ? "note" : "notes") + ")"
+    }
     onPressed: function(buttonCode) {
       if (buttonCode === Qt.LeftButton) root.toggle()
     }
